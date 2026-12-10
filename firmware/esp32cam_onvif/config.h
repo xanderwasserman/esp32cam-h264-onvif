@@ -9,12 +9,25 @@
 #error "Copy secrets.example.h to secrets.h and fill in your Wi-Fi and camera passwords"
 #endif
 
-#define FW_VERSION "0.2.0"
+#define FW_VERSION "0.3.0"
 
-// Network name. Empty = "esp32cam-xxxx", from the last two bytes of the MAC.
-#ifndef CAM_HOSTNAME
-#define CAM_HOSTNAME ""
+// Firmware updates from SimpleOTA: see secrets.example.h. An empty token turns them off.
+#ifndef SIMPLEOTA_TOKEN
+#define SIMPLEOTA_TOKEN ""
 #endif
+// How often the camera asks for an update. POST /update or the serial command UPDATE asks now.
+#ifndef SIMPLEOTA_CHECK_INTERVAL_S
+#define SIMPLEOTA_CHECK_INTERVAL_S 3600
+#endif
+// A new firmware runs on trial and goes back to the previous one unless, within this time, it
+// has checked in with SimpleOTA, run for a minute, and the camera is delivering frames.
+#ifndef SIMPLEOTA_CONFIRM_TIMEOUT_S
+#define SIMPLEOTA_CONFIRM_TIMEOUT_S 600
+#endif
+// Reported to SimpleOTA, which offers an upload only to devices that match its board id and
+// partition profile; the release workflow uploads with the same values.
+#define SIMPLEOTA_BOARD_ID "ai-thinker-esp32-cam"
+#define SIMPLEOTA_PARTITION_PROFILE "min_spiffs"
 
 // Picture. FRAMESIZE_SVGA = 800x600, FRAMESIZE_XGA = 1024x768, FRAMESIZE_HD = 1280x720,
 // FRAMESIZE_UXGA = 1600x1200. Bigger frames mean fewer frames per second.

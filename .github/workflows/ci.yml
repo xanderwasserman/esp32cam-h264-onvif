@@ -1,0 +1,63 @@
+name: ci
+
+# Compiles the firmware and runs the host tests on every push and pull request. Uses no secrets:
+# the build gets a secrets.h with made-up values, SimpleOTA settings included, so every code path
+# compiles.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        video: [h264, mjpeg]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: arduino/setup-arduino-cli@v2.1.0
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.arduino15
+            ~/Arduino/libraries
+          key: arduino-esp32-3.3.12-simpleota-1.2.0
+
+      - name: Install the ESP32 core
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@3.3.12
+
+      - name: Write a secrets.h with made-up values
+        working-directory: firmware/esp32cam_onvif
+        run: |
+          sed -e 's/"your-wifi-name"/"ci-network"/' \
+              -e 's/"your-wifi-password"/"ci-wifi-password"/' \
+              -e 's/"change-me"/"ci-camera-password"/' \
+              -e 's/^#define SIMPLEOTA_TOKEN ""/#define SIMPLEOTA_TOKEN "soto_dev_ci"/' \
+              secrets.example.h > secrets.h
+
+      - name: Build
+        env:
+          EXTRA_FLAGS: ${{ matrix.video == 'mjpeg' && '-DVIDEO_H264=0' || '' }}
+        run: tools/build.sh
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install ffmpeg and cjpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg libjpeg-turbo-progs
+
+      - name: H.264 encoder
+        run: tools/h264test/run.sh
+
+      - name: JPEG decoder
+        run: tools/jpegtest/run.sh

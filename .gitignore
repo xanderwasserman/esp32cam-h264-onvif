@@ -3,3 +3,4 @@ firmware/esp32cam_onvif/secrets2.h
 firmware/esp32cam_onvif/wifi2.h
 build/
 .DS_Store
+firmware/esp32cam_onvif/build_info.h

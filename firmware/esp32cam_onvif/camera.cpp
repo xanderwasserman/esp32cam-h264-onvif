@@ -25,7 +25,7 @@ static uint16_t s_w = 0, s_h = 0;
 static volatile float s_fps = 0;
 static volatile uint32_t s_jpegWantedUntil = 0;  // millis(); frameGet() keeps this in the future
 static volatile uint32_t s_jpegMs = 0;           // when the newest JPEG was taken
-static volatile bool s_paused = false;            // during an OTA update
+static volatile bool s_paused = false;            // while a firmware update downloads
 
 void cameraPause(bool pause) {
   s_paused = pause;
@@ -411,7 +411,8 @@ bool cameraBegin() {
   // Core 1 captures and decodes, the bigger job; core 0 encodes, sharing that core with Wi-Fi, the
   // TCP/IP stack and the camera driver, which are all pinned there. Both run below the RTSP
   // senders (priority 5), so sending always comes first. The decoder can keep core 1 busy, so it
-  // runs at the Arduino loop task's priority (1) and takes turns with it: OTA updates run there.
+  // runs at priority 1 and takes turns with the tasks there: the Arduino loop and SimpleOTA's
+  // update checks (build_opt.h sets that priority).
   xTaskCreatePinnedToCore(captureTask, "camera", 5120, nullptr, 1, nullptr, 1);
   xTaskCreatePinnedToCore(encoderTask, "h264", 5120, nullptr, 4, nullptr, 0);
   logf("camera: %ux%u, sensor JPEG quality %d, H.264 up to %d fps, %u KB PSRAM free", s_w, s_h,

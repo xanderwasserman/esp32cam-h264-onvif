@@ -2,6 +2,7 @@
 //   STATUS               one-line summary
 //   LOG                  the recent log
 //   SCAN                 list visible Wi-Fi networks
+//   UPDATE               ask SimpleOTA for an update now
 //   REBOOT               restart
 //   SERIALOTA <size> <md5>
 //                        firmware update over the cable (see tools/serial_ota.py): the board answers
@@ -89,10 +90,12 @@ static void runCommand(String line) {
     Serial.println("--- end ---");
     free(buf);
   } else if (line == "STATUS") {
-    Serial.printf("STATUS fw=%s host=%s wifi=%s ssid=\"%s\" ip=%s rssi=%d fps=%.1f rtsp=%d heap=%u psram=%u up=%lus\n",
-                  FW_VERSION, g_id.hostname, WiFi.status() == WL_CONNECTED ? "up" : "down", WiFi.SSID().c_str(),
+    Serial.printf("STATUS fw=%s build=%u host=%s mac=%s wifi=%s ssid=\"%s\" ip=%s rssi=%d fps=%.1f rtsp=%d heap=%u psram=%u up=%lus\n",
+                  FW_VERSION, (unsigned)otaBuild(), g_id.hostname, g_id.mac, WiFi.status() == WL_CONNECTED ? "up" : "down", WiFi.SSID().c_str(),
                   ipString().c_str(), WiFi.RSSI(), cameraFps(), rtspClientCount(), (unsigned)ESP.getFreeHeap(),
                   (unsigned)ESP.getFreePsram(), (unsigned long)(millis() / 1000));
+  } else if (line == "UPDATE") {
+    Serial.println(otaCheckNow() ? "checking SimpleOTA for an update" : "SimpleOTA updates are off");
   } else if (line == "SCAN") {
     wifiScan();
   } else if (line == "REBOOT") {
@@ -100,7 +103,7 @@ static void runCommand(String line) {
     Serial.flush();
     ESP.restart();
   } else if (line.length()) {
-    Serial.printf("unknown command: %s (try STATUS, LOG, SCAN, REBOOT)\n", line.c_str());
+    Serial.printf("unknown command: %s (try STATUS, LOG, SCAN, UPDATE, REBOOT)\n", line.c_str());
   }
 }
 

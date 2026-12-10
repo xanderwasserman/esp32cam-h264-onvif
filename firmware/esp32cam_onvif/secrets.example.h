@@ -10,8 +10,8 @@
 #define ONVIF_USER "admin"
 #define ONVIF_PASSWORD "change-me"
 
-// Password for firmware updates over Wi-Fi.
-#define OTA_PASSWORD "change-me-too"
-
-// Optional: name this camera, e.g. "cam-hallway". Leave empty for esp32cam-xxxx.
-#define CAM_HOSTNAME ""
+// Optional: firmware updates over the internet from SimpleOTA (https://simpleota.com). Leave the
+// token empty to turn them off; tools/flash-cable.sh still updates the camera over USB.
+//
+// A project token with the "device" scope only (never "api": an api token can upload firmware).
+#define SIMPLEOTA_TOKEN ""

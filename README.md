@@ -20,10 +20,10 @@ The camera provides:
 | Log of recent events (ONVIF and RTSP requests, encoder stats, errors) | `http://<camera>/log` |
 | ONVIF device service | `http://<camera>/onvif/device_service` |
 | ONVIF discovery | UDP multicast 239.255.255.250:3702 |
-| Updates over Wi-Fi | ArduinoOTA on port 3232 |
+| Check SimpleOTA for a firmware update now | `POST http://<camera>/update` |
 | Read or write a sensor register, or set the sensor clock | `http://<camera>/reg?r=0x111[&v=0x01]`, `http://<camera>/reg?xclk=10` |
 
-`<camera>` is its IP address or `esp32cam-xxxx.local`, where `xxxx` is the end of its MAC address.
+`<camera>` is its IP address or `cam-xxxxxx.local`, where `xxxxxx` is the last six digits of its MAC address. The camera logs its name and MAC at startup.
 Everything asks for the username and password set in `secrets.h`.
 
 ## Limits
@@ -77,7 +77,8 @@ tools/h264test/run.sh 24 frame1.jpg frame2.jpg
 ## What you need
 
 - An AI-Thinker ESP32-CAM (OV2640 camera, with PSRAM) with an ESP32 of chip revision 3 (ESP32-D0WDQ6-V3, as on the boards this was built with). The camera logs a warning at startup on an older chip; see `build_opt.h` under [Flashing](#flashing).
-- A USB-serial adapter for the first flash, and a 5V supply.
+- For the first flash, an ESP32-CAM-MB (the small USB board the ESP32-CAM plugs onto) or a USB-serial adapter. The MB can also stay on as the camera's USB power socket.
+- A 5V supply.
 - macOS (tested) or Linux (the scripts support it, untested) with:
   - [arduino-cli](https://arduino.github.io/arduino-cli/) and the ESP32 core, version 3.3.12 (the version this firmware is built and measured with):
 
@@ -85,7 +86,7 @@ tools/h264test/run.sh 24 frame1.jpg frame2.jpg
     arduino-cli core update-index
     arduino-cli core install esp32:esp32@3.3.12
     ```
-  - Python 3, for flashing over Wi-Fi and the tools in `tools/`.
+  - Python 3, for the tools in `tools/`.
   - `ffmpeg`, only for the tests.
 
 ## Setup
@@ -93,15 +94,18 @@ tools/h264test/run.sh 24 frame1.jpg frame2.jpg
 1. Copy `firmware/esp32cam_onvif/secrets.example.h` to `secrets.h` in the same folder and fill in:
    - your Wi-Fi name and password
    - `ONVIF_USER` and `ONVIF_PASSWORD`, the login you'll give UniFi Protect
-   - `OTA_PASSWORD`
-   - optionally `CAM_HOSTNAME`
+   - optionally the `SIMPLEOTA_` settings, for [firmware updates over the internet](#updates-from-simpleota)
 
-   `secrets.h` is ignored by git.
+   `secrets.h` is ignored by git. Each camera names itself from its MAC address, so every camera can run the same build.
 2. Other settings are in `config.h`: video codec (`VIDEO_H264`, or MJPEG), H.264 picture size, keyframe interval, bitrate, quality range, change threshold range, minimum frame rate, sensor clock, flip/mirror, and auth on/off. You can override any of them per camera in `secrets.h`.
 
 ## Flashing
 
-### First time, over the USB-serial cable
+### First time, over USB
+
+With an ESP32-CAM-MB, plug the camera onto it, connect it to the computer and run `tools/flash-serial.sh`. The MB switches the camera into flashing mode and restarts it afterwards, so there's no bridge or button to press.
+
+With a plain USB-serial adapter, wire it like this:
 
 | USB-TTL adapter | ESP32-CAM |
 |---|---|
@@ -115,17 +119,15 @@ tools/h264test/run.sh 24 frame1.jpg frame2.jpg
 2. Run `tools/flash-serial.sh`.
 3. Remove the bridge and press RST.
 
-To watch the serial log at 115200 baud:
+To watch the serial log at 115200 baud (on an MB, opening the port restarts the camera):
 
 ```
 arduino-cli monitor -p /dev/cu.usbserial-XXXX -c baudrate=115200
 ```
 
-### Later, over Wi-Fi (about 30 seconds)
+### Later, from SimpleOTA
 
-```
-tools/flash-ota.sh esp32cam-xxxx.local
-```
+See [Updates from SimpleOTA](#updates-from-simpleota).
 
 ### Later, over the cable (about 2 minutes, no Wi-Fi needed)
 
@@ -133,7 +135,7 @@ tools/flash-ota.sh esp32cam-xxxx.local
 tools/flash-cable.sh
 ```
 
-The cable must still be connected, but you don't need the IO0 bridge or RST.
+The cable must still be connected, but you don't need the IO0 bridge or RST. On an MB, opening the serial port restarts the camera, and the tool waits for the firmware to answer before it starts.
 
 The firmware also answers these commands on the serial port:
 
@@ -141,12 +143,67 @@ The firmware also answers these commands on the serial port:
 python3 tools/serial_ota.py /dev/cu.usbserial-XXXX cmd STATUS
 python3 tools/serial_ota.py /dev/cu.usbserial-XXXX cmd LOG
 python3 tools/serial_ota.py /dev/cu.usbserial-XXXX cmd SCAN
+python3 tools/serial_ota.py /dev/cu.usbserial-XXXX cmd UPDATE
 python3 tools/serial_ota.py /dev/cu.usbserial-XXXX cmd REBOOT
 ```
 
-`SCAN` lists the 2.4 GHz networks the camera can see.
+`SCAN` lists the 2.4 GHz networks the camera can see, and `UPDATE` asks SimpleOTA for an update. On an MB each command restarts the camera first, so `LOG` shows only the seconds since; `http://<camera>/log` keeps the full log.
 
-`tools/build.sh` only compiles. `build_opt.h` turns off the compiler's workaround for the original ESP32's PSRAM cache bug, which chip revision 3 (ESP32-D0WDQ6-V3, as on these boards) doesn't have; the workaround makes every PSRAM access slower. Boards with an older chip need it back.
+A build flashed over USB or the cable reports build 0 to SimpleOTA, which then offers it the latest release, and the camera installs that at its first check-in. To keep a test build on a camera, build it with SimpleOTA off:
+
+```
+EXTRA_FLAGS=-DSIMPLEOTA_OFF tools/flash-cable.sh
+```
+
+`tools/build.sh` only compiles. `build_opt.h` holds compiler flags for every file, the SimpleOTA library's included:
+
+- `-mno-fix-esp32-psram-cache-issue` turns off the compiler's workaround for the original ESP32's PSRAM cache bug, which chip revision 3 (ESP32-D0WDQ6-V3, as on these boards) doesn't have; the workaround makes every PSRAM access slower. Boards with an older chip need it back: remove that line.
+- `-DCONFIG_SIMPLEOTA_TASK_PRIORITY=1` runs SimpleOTA's update checks below the video pipeline. At the library's default priority, the TLS handshake of each check-in stops the H.264 encoder for about 2.6 seconds.
+- `-DSIMPLEOTA_DISABLE_SIGNED_UPDATES` leaves the library's signature checks out of the firmware, since updates are unsigned.
+
+## Updates from SimpleOTA
+
+With the `SIMPLEOTA_` settings filled in, the camera installs firmware updates from [SimpleOTA](https://simpleota.com) over the internet, through the [SimpleOTAClient](https://github.com/wassie-dev/simpleOTAClient-Arduino) library (`tools/build.sh` installs version 1.2.0). Without them, updates go over USB only.
+
+- **Checks:** the camera checks in once an hour (`SIMPLEOTA_CHECK_INTERVAL_S`). `POST http://<camera>/update`, or the serial command `UPDATE`, checks at once. A check-in takes about 6 seconds, during which the stream keeps its frame rate.
+- **Installing:** when SimpleOTA offers a newer build, the camera stops the video, downloads the build into its spare app slot and restarts into it. The download is checked against the SHA-256 SimpleOTA gives for it, over HTTPS, before the new firmware can boot. Builds are not signed.
+- **Trial:** the new firmware runs on trial. It confirms itself once it has checked in with SimpleOTA, has run for a minute, and the camera is delivering frames. If it crashes first, or doesn't confirm within `SIMPLEOTA_CONFIRM_TIMEOUT_S` (10 minutes), the camera goes back to the previous firmware and tells SimpleOTA why.
+- **Log:** update steps and each check-in's result appear in `http://<camera>/log`, as lines starting with `ota:`.
+
+SimpleOTA offers a build only to cameras that report the same board id (`ai-thinker-esp32-cam`) and partition profile (`min_spiffs`), set in `config.h`. The build needs the Minimal SPIFFS partition scheme, with two 1.9 MB app slots; `tools/flash-serial.sh` flashes it.
+
+In the SimpleOTA dashboard, give the project two project tokens:
+- one with the `device` scope only, for `SIMPLEOTA_TOKEN` in `secrets.h`. Anyone with a camera can read it from its flash, so never give that token the `api` scope, which can upload firmware.
+- one with the `api` scope only, for the release workflow.
+
+### Releasing with GitHub Actions
+
+`.github/workflows/ci.yml` compiles the firmware (H.264 and MJPEG) and runs the tests on every push and pull request, without secrets.
+
+`.github/workflows/release.yml` runs when you push a tag that matches `FW_VERSION` in `config.h`, such as `v0.3.0`. It writes a `secrets.h` from the repository's secrets, builds the firmware, uploads it to SimpleOTA and deploys it to the project's `stable` channel, using [simpleOTA-actions](https://github.com/wassie-dev/simpleOTA-actions). It needs these settings under **Settings → Secrets and variables → Actions**:
+
+| Name | Kind | Value |
+|---|---|---|
+| `WIFI_SSID` | Secret | Wi-Fi network name |
+| `WIFI_PASSWORD` | Secret | Wi-Fi password |
+| `WIFI2_SSID` | Secret, optional | Second Wi-Fi network's name |
+| `WIFI2_PASSWORD` | Secret, optional | Second Wi-Fi network's password |
+| `ONVIF_USER` | Secret | The camera login you gave UniFi Protect |
+| `ONVIF_PASSWORD` | Secret | Its password |
+| `SIMPLEOTA_DEVICE_TOKEN` | Secret | The project token with the `device` scope, as in `secrets.h` |
+| `SIMPLEOTA_API_TOKEN` | Secret | The project token with the `api` scope |
+| `SIMPLEOTA_PROJECT_ID` | Variable | The project's UUID |
+
+Use the same values as your own `secrets.h`. A release with a wrong Wi-Fi password can't check in from any camera, so each one goes back to its previous firmware at the end of the trial. A release with a different camera login installs, and Protect can't reach the cameras until you give it the new login.
+
+The firmware has your Wi-Fi and camera passwords compiled in, so the workflow never keeps it as a GitHub artifact, which anyone can download from a public repository. It goes to SimpleOTA only. In a fork without these settings the release job is skipped.
+
+To release:
+
+```
+git tag v0.3.0
+git push origin v0.3.0
+```
 
 ## Second Wi-Fi network
 
@@ -176,6 +233,8 @@ Protect only accepts H.264 cameras. With `VIDEO_H264 0` the ONVIF profile says J
 ## Security
 
 Keep the camera on your own network, and don't forward its ports to the internet. It speaks plain HTTP and RTSP, without TLS. The web pages accept HTTP Basic logins, whose password anyone on the network path can read, and `/reg` can change the sensor's settings. The serial port accepts firmware updates without a password, from anyone with the cable plugged in.
+
+Firmware from SimpleOTA comes over HTTPS and is checked against its SHA-256, but it isn't signed, so the camera installs whatever build your SimpleOTA project deploys to it. Keep the `api`-scope token (the one that can upload) in GitHub's secrets only. Anyone who can open the camera can read the SimpleOTA device token and your Wi-Fi password from its flash, or flash it over USB.
 
 ## Board notes
 

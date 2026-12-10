@@ -1,0 +1,114 @@
+name: release
+
+# Pushing a tag vX.Y.Z (matching FW_VERSION in config.h) builds the firmware with your own
+# secrets.h, uploads it to SimpleOTA (unsigned) and deploys it to the project's stable channel.
+# The cameras install it at their next check-in (POST /update on a camera checks at once).
+#
+# Settings, under Settings > Secrets and variables > Actions. The build writes secrets.h (and
+# secrets2.h) from the secrets; see the README for what each one is.
+#   Secrets    WIFI_SSID, WIFI_PASSWORD
+#              WIFI2_SSID, WIFI2_PASSWORD     optional second Wi-Fi network
+#              ONVIF_USER, ONVIF_PASSWORD
+#              SIMPLEOTA_DEVICE_TOKEN         project token with the "device" scope only
+#              SIMPLEOTA_API_TOKEN            project token with the "api" scope only
+#   Variables  SIMPLEOTA_PROJECT_ID           the project's UUID
+#
+# The firmware has your Wi-Fi and camera passwords compiled in, so the job never stores it as a
+# GitHub artifact (which anyone can download from a public repository); it goes to SimpleOTA only.
+# The job doesn't run without SIMPLEOTA_PROJECT_ID, so forks without the settings skip it.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  release:
+    if: vars.SIMPLEOTA_PROJECT_ID != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the tag matches FW_VERSION
+        id: version
+        run: |
+          v=$(sed -nE 's/^#define FW_VERSION "(.*)"/\1/p' firmware/esp32cam_onvif/config.h)
+          if [ "$GITHUB_REF_NAME" != "v$v" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match FW_VERSION \"$v\" in config.h"
+            exit 1
+          fi
+          # The same label the camera reports: FW_VERSION+commit (see tools/build.sh).
+          echo "label=$v+$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: arduino/setup-arduino-cli@v2.1.0
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.arduino15
+            ~/Arduino/libraries
+          key: arduino-esp32-3.3.12-simpleota-1.2.0
+
+      - name: Install the ESP32 core
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@3.3.12
+
+      - name: Write secrets.h
+        working-directory: firmware/esp32cam_onvif
+        env:
+          WIFI_SSID: ${{ secrets.WIFI_SSID }}
+          WIFI_PASSWORD: ${{ secrets.WIFI_PASSWORD }}
+          WIFI2_SSID: ${{ secrets.WIFI2_SSID }}
+          WIFI2_PASSWORD: ${{ secrets.WIFI2_PASSWORD }}
+          ONVIF_USER: ${{ secrets.ONVIF_USER }}
+          ONVIF_PASSWORD: ${{ secrets.ONVIF_PASSWORD }}
+          SIMPLEOTA_TOKEN: ${{ secrets.SIMPLEOTA_DEVICE_TOKEN }}
+        run: |
+          umask 077
+          python3 - <<'EOF'
+          import os, re, sys
+
+          def c_string(value):
+              return '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+          required = ["WIFI_SSID", "WIFI_PASSWORD", "ONVIF_USER", "ONVIF_PASSWORD", "SIMPLEOTA_TOKEN"]
+          missing = [n if n != "SIMPLEOTA_TOKEN" else "SIMPLEOTA_DEVICE_TOKEN" for n in required if not os.environ.get(n)]
+          if missing:
+              sys.exit("::error::Add these repository secrets: " + ", ".join(missing))
+          text = open("secrets.example.h").read()
+          for name in required:
+              text, n = re.subn(r'^(#define %s )".*"$' % name, lambda m: m.group(1) + c_string(os.environ[name]),
+                                text, flags=re.M)
+              if n != 1:
+                  sys.exit("::error::secrets.example.h has no #define %s line" % name)
+          open("secrets.h", "w").write(text)
+          if os.environ.get("WIFI2_SSID"):
+              open("secrets2.h", "w").write("#define WIFI_SSID %s\n#define WIFI_PASSWORD %s\n" % (
+                  c_string(os.environ["WIFI2_SSID"]), c_string(os.environ.get("WIFI2_PASSWORD", ""))))
+          EOF
+
+      - name: Build
+        run: tools/build.sh
+
+      - name: Upload and deploy
+        uses: wassie-dev/simpleOTA-actions@383352e25b36a95465154a3fc272606a7e83d8ef  # v1.1.1
+        with:
+          api-token: ${{ secrets.SIMPLEOTA_API_TOKEN }}
+          project-id: ${{ vars.SIMPLEOTA_PROJECT_ID }}
+          security-mode: basic
+          binary: build/esp32cam_onvif.ino.bin
+          version-label: ${{ steps.version.outputs.label }}
+          release-notes: ${{ github.ref_name }}
+          chip-family: esp32
+          # Must match SIMPLEOTA_BOARD_ID and SIMPLEOTA_PARTITION_PROFILE in config.h.
+          board-id: ai-thinker-esp32-cam
+          partition-profile: min_spiffs
+
+      - name: Remove the secrets and the firmware
+        if: always()
+        run: rm -rf firmware/esp32cam_onvif/secrets.h firmware/esp32cam_onvif/secrets2.h build

@@ -1,4 +1,5 @@
-// HTTP server on port 80: status page, MJPEG stream, snapshot, log, and the ONVIF SOAP endpoints.
+// HTTP server on port 80: status page, MJPEG stream, snapshot, log, update check, and the ONVIF
+// SOAP endpoints.
 
 #include "app.h"
 #include <WiFi.h>
@@ -171,6 +172,18 @@ static esp_err_t logHandler(httpd_req_t *req) {
   return r;
 }
 
+// POST /update: ask SimpleOTA for an update now instead of at the next scheduled check.
+static esp_err_t updateHandler(httpd_req_t *req) {
+  if (!authorized(req)) return ESP_OK;
+  httpd_resp_set_type(req, "text/plain; charset=utf-8");
+  if (!otaCheckNow()) {
+    httpd_resp_set_status(req, "409 Conflict");
+    return httpd_resp_sendstr(req, "SimpleOTA updates are off: set SIMPLEOTA_TOKEN in secrets.h\n");
+  }
+  logf("ota: update check requested over HTTP");
+  return httpd_resp_sendstr(req, "Checking SimpleOTA for an update; see /log\n");
+}
+
 // The MJPEG stream runs in its own task so it doesn't block the server.
 static void streamTask(void *arg) {
   httpd_req_t *req = (httpd_req_t *)arg;
@@ -260,6 +273,7 @@ void webBegin() {
     {.uri = "/stream", .method = HTTP_GET, .handler = streamHandler, .user_ctx = nullptr},
     {.uri = "/snapshot.jpg", .method = HTTP_GET, .handler = snapshotHandler, .user_ctx = nullptr},
     {.uri = "/log", .method = HTTP_GET, .handler = logHandler, .user_ctx = nullptr},
+    {.uri = "/update", .method = HTTP_POST, .handler = updateHandler, .user_ctx = nullptr},
     {.uri = "/reg", .method = HTTP_GET, .handler = regHandler, .user_ctx = nullptr},
     {.uri = "/onvif/*", .method = HTTP_POST, .handler = onvifHandler, .user_ctx = nullptr},
   };

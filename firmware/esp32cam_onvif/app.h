@@ -46,7 +46,7 @@ void memWatch(const char *where);
 uint32_t memWatchTake(const char **where);
 
 bool cameraBegin();
-void cameraPause(bool pause);  // stops capturing (during an OTA update)
+void cameraPause(bool pause);  // stops capturing (while a firmware update downloads)
 extern uint32_t g_bootCrashes;  // crashes in a row before this boot
 bool cameraOk();
 uint16_t frameWidth();
@@ -56,6 +56,11 @@ float cameraFps();
 // lastSeq, waiting up to waitMs for one. Returns the new sequence number, or 0 if none arrived.
 uint32_t frameGet(uint8_t **buf, size_t *cap, size_t *len, uint32_t lastSeq, uint32_t waitMs);
 
+// ---- ota.cpp ----
+void otaBegin();      // starts SimpleOTA updates, if secrets.h has a token
+void otaPoll();       // from loop(): confirms a new firmware on trial once it works
+bool otaCheckNow();   // asks SimpleOTA for an update now; false if updates are off
+uint32_t otaBuild();  // the SimpleOTA build number this firmware reports, 0 if none
 // ---- serial_cmd.cpp ----
 void serialCommandsBegin();
 void serialCommandsPoll();

@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# First-time flash over the USB-serial cable.
-# Before running: bridge IO0 to GND and press RST. Afterwards: remove the bridge and press RST.
+# First-time flash over USB. Erases the whole flash first, so nothing from the board's previous
+# firmware (its partition layout, settings or SimpleOTA state) is left behind.
+# On an ESP32-CAM-MB, just run it: the flasher switches the board into flashing mode itself.
+# With a plain USB-serial adapter: bridge IO0 to GND and press RST before running, then remove
+# the bridge and press RST afterwards.
 #
 #   tools/flash-serial.sh [port, e.g. /dev/cu.usbserial-XXXX or /dev/ttyUSB0]
 set -euo pipefail
@@ -16,8 +19,8 @@ fi
 tools/build.sh
 echo "Flashing over $PORT ..."
 arduino-cli upload \
-  --fqbn esp32:esp32:esp32cam:PartitionScheme=min_spiffs \
+  --fqbn esp32:esp32:esp32cam:PartitionScheme=min_spiffs,EraseFlash=all \
   --input-dir build \
   --port "$PORT" \
   firmware/esp32cam_onvif
-echo "Done. Remove the IO0-GND bridge and press RST to start the camera."
+echo "Done. On an ESP32-CAM-MB the camera is starting now; with a plain adapter, remove the IO0-GND bridge and press RST."

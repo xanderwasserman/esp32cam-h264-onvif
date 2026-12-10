@@ -15,11 +15,8 @@ void identityInit() {
   // Fixed prefix + MAC, so the ONVIF endpoint UUID stays the same across reboots.
   snprintf(g_id.uuid, sizeof g_id.uuid, "e5032c40-0000-4000-8000-%02x%02x%02x%02x%02x%02x", m[0], m[1], m[2], m[3], m[4],
            m[5]);
-  if (CAM_HOSTNAME[0]) {
-    strlcpy(g_id.hostname, CAM_HOSTNAME, sizeof g_id.hostname);
-  } else {
-    snprintf(g_id.hostname, sizeof g_id.hostname, "esp32cam-%02x%02x", m[4], m[5]);
-  }
+  // "cam-" and the last three bytes of the MAC, the part that differs between boards.
+  snprintf(g_id.hostname, sizeof g_id.hostname, "cam-%02x%02x%02x", m[3], m[4], m[5]);
 }
 
 // ---------------------------------------------------------------------------------------------
